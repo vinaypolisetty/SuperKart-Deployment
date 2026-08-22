@@ -3,6 +3,53 @@
 Deployment scaffolding for the **SuperKart** sales-prediction model. Ships a Flask
 inference API and a Streamlit UI, each in its own container.
 
+## About this project
+
+Showcase project: end-to-end path from a trained ML model to a deployable service.
+The model itself is built in the accompanying notebook —
+[`notebook/Full_Code_SuperKart_Model_Deployment_Notebook.ipynb`](notebook/Full_Code_SuperKart_Model_Deployment_Notebook.ipynb)
+(HTML export also in `notebook/`). This repo takes the serialized pipeline from
+that notebook and wraps it in an API + UI to demonstrate a realistic deployment
+pattern.
+
+## How the model was built
+
+Summary of the notebook that produced `backend/superkart_model.joblib`:
+
+- **Dataset** — 8,763 rows × 11 columns. No missing values, no duplicates.
+  Columns: `Product_Weight`, `Product_Sugar_Content`, `Product_Allocated_Area`,
+  `Product_Type`, `Product_MRP`, `Store_Id`, `Store_Establishment_Year`,
+  `Store_Size`, `Store_Location_City_Type`, `Store_Type`,
+  `Product_Store_Sales_Total`.
+- **Problem** — regression. Target = `Product_Store_Sales_Total`
+  (total revenue per product per store).
+- **Feature engineering**
+  - Normalized `Product_Sugar_Content` values (`reg` → `Regular`).
+  - Extracted `Product_Id_char` (first two chars of `Product_Id`: `FD` / `DR` / `NC`).
+  - Derived `Store_Age_Years` from `Store_Establishment_Year`.
+  - Bucketed `Product_Type` into `Product_Type_Category`
+    (`Perishables` vs `Non Perishables`).
+  - Dropped `Product_Id`, `Product_Type`, `Store_Id`, `Store_Establishment_Year`
+    after deriving from them.
+- **Preprocessing** — `ColumnTransformer` with `OneHotEncoder` on all categoricals
+  and `remainder='passthrough'` for numerics. No scaling (tree models are
+  scale-invariant).
+- **Split** — 80 / 20, `random_state=42` (7,010 train / 1,753 test).
+- **Models compared** — Decision Tree Regressor and XGBoost Regressor, each as
+  a base model and a tuned version via `GridSearchCV` (3-fold, `scoring='r2'`).
+- **Winner — tuned XGBoost.** Hyperparameter grid covered `n_estimators`,
+  `subsample`, `gamma`, `colsample_bytree`, `colsample_bylevel`.
+
+| Model | RMSE | MAE | R² | MAPE |
+|---|---:|---:|---:|---:|
+| Tuned Decision Tree | 397.32 | 138.67 | 0.8617 | 4.91% |
+| **Tuned XGBoost**   | **296.76** | **133.30** | **0.9228** | **4.78%** |
+
+- **Serialization** — the fitted `Pipeline(ColumnTransformer → XGBRegressor)` is
+  dumped with `joblib.dump()`. The Flask API loads that artifact at startup and
+  passes a single-row DataFrame straight through the pipeline — no repeat
+  encoding needed in the app.
+
 ## Architecture
 
 ```
